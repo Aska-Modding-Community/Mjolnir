@@ -244,9 +244,40 @@ namespace Mjolnir.ModKit
         {
             kept.Add(path);
             fresh.name = Path.GetFileNameWithoutExtension(path); // an asset's main object is named as its file
-            var stored = KitCommon.WriteAsset(fresh, path);
+            var stored = fresh is Mesh mesh ? (T)(Object)StoreMesh(mesh, path) : KitCommon.WriteAsset(fresh, path);
             MarkAsGame(stored);
             return stored;
+        }
+
+        /// <summary>
+        /// A mesh over the one at its path, its GUID kept (a prefab or a scene that holds it keeps it). Its geometry is copied
+        /// over by hand: a mesh keeps its vertices, weights and triangles in buffers of its own, which
+        /// <c>EditorUtility.CopySerialized</c> does not carry — it copied the bind poses and left the old bone weights, so a
+        /// model whose skin changed kept the one it was imported with (the bear, every vertex on one bone, 2026-11-30).
+        /// </summary>
+        private static Mesh StoreMesh(Mesh fresh, string path)
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing == null)
+            {
+                AssetDatabase.CreateAsset(fresh, path);
+                return fresh;
+            }
+            existing.Clear();
+            existing.name = fresh.name;
+            existing.indexFormat = fresh.indexFormat;
+            existing.vertices = fresh.vertices;
+            existing.normals = fresh.normals;
+            existing.uv = fresh.uv;
+            existing.boneWeights = fresh.boneWeights;
+            existing.bindposes = fresh.bindposes;
+            existing.subMeshCount = fresh.subMeshCount;
+            for (int s = 0; s < fresh.subMeshCount; s++) existing.SetTriangles(fresh.GetTriangles(s), s);
+            existing.tangents = fresh.tangents;
+            existing.RecalculateBounds();
+            EditorUtility.SetDirty(existing);
+            Object.DestroyImmediate(fresh);
+            return existing;
         }
 
         // The game's label on what the kit writes of its model, so the check that keeps the game's assets out of bundles knows

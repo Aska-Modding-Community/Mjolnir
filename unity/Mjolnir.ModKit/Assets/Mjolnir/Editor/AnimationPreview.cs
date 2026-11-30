@@ -26,11 +26,13 @@ namespace Mjolnir.ModKit
         private bool _loop = true;
         private bool _inPlace;
         private bool _followSelection = true;
+        private bool _onSelection = true;
         private int _speed = 3;
         private double _last;
         private GameObject _looseRoot; // the characters outside the stage
         private bool _sampling;
         private AnimationClip _masterClip; // the clip _movesMaster was asked of
+        private string _masterBone;        // and the root bone it was asked about
         private bool _movesMaster;
 
         [MenuItem("Mjolnir/Animation/Preview Animation", priority = 40)]
@@ -73,12 +75,14 @@ namespace Mjolnir.ModKit
             Repaint();
         }
 
-        // A clip selected in the Project window becomes the preview's.
+        // A clip selected in the Project window becomes the preview's; a character selected in the scene is what it plays on.
         private void FollowSelection()
         {
-            if (!_followSelection || !(Selection.activeObject is AnimationClip clip) || clip == _clip) return;
-            _clip = clip;
-            _time = 0;
+            if (_followSelection && Selection.activeObject is AnimationClip clip && clip != _clip)
+            {
+                _clip = clip;
+                _time = 0;
+            }
             Sample();
             Repaint();
         }
@@ -106,6 +110,8 @@ namespace Mjolnir.ModKit
                 }).Show(pick);
             }
             _followSelection = EditorGUILayout.ToggleLeft("Show the clip selected in the Project window", _followSelection);
+            _onSelection = EditorGUILayout.ToggleLeft(new GUIContent("Play it only on what is selected in the scene",
+                "Select a character, or a whole group, in the Hierarchy; with nothing selected the clip plays on all of them"), _onSelection);
 
             using (new EditorGUI.DisabledScope(_clip == null))
             using (new EditorGUILayout.HorizontalScope())
@@ -154,9 +160,13 @@ namespace Mjolnir.ModKit
             EditorGUILayout.Space(4);
             using (new EditorGUILayout.HorizontalScope())
             {
+                var playing = Targets();
+                string on = playing.Count == characters.Count
+                    ? $"all {characters.Count}"
+                    : $"{string.Join(", ", playing.Take(6).Select(c => c.name))}{(playing.Count > 6 ? $" +{playing.Count - 6}" : "")}";
                 EditorGUILayout.LabelField(PreviewStage.IsOpen
-                    ? $"On the preview stage: {string.Join(", ", characters.Select(c => c.name))}"
-                    : $"In the open scene, while this window is open: {string.Join(", ", characters.Select(c => c.name))}", EditorStyles.miniLabel);
+                    ? $"On the preview stage, playing on {on}"
+                    : $"In the open scene, while this window is open, playing on {on}", EditorStyles.miniLabel);
                 if (!PreviewStage.IsOpen && GUILayout.Button("Open the Stage", GUILayout.Width(110))) PreviewStage.Open();
                 if (PreviewStage.IsOpen && GUILayout.Button("Frame", GUILayout.Width(60))) PreviewStage.Frame();
             }
@@ -213,10 +223,27 @@ namespace Mjolnir.ModKit
             return PreviewStage.InstancesUnder(_looseRoot.transform);
         }
 
-        // The clip on every character at the time, through the animation mode (nothing in the scene changes); at rest without one.
-        private bool Sample()
+        /// <summary>
+        /// The characters the clip plays on: those selected in the scene (a group's object selects everything in it), or all of
+        /// them when nothing of the stage is selected or the choice is off.
+        /// </summary>
+        private List<GameObject> Targets()
         {
             var characters = Characters();
+            if (!_onSelection) return characters;
+            var chosen = Selection.gameObjects;
+            if (chosen == null || chosen.Length == 0) return characters;
+            var picked = characters.Where(c => chosen.Any(sel => sel != null
+                                                                 && (sel == c || sel.transform.IsChildOf(c.transform) || c.transform.IsChildOf(sel.transform))))
+                                   .ToList();
+            return picked.Count > 0 ? picked : characters;
+        }
+
+        // The clip on the characters it plays on, at the time, through the animation mode (nothing in the scene changes); at
+        // rest without one. A character it does not play on goes back to rest: the animation mode gives back what it changed.
+        private bool Sample()
+        {
+            var characters = Targets();
             if (_clip == null)
             {
                 Rest();
@@ -233,13 +260,15 @@ namespace Mjolnir.ModKit
             // back only what the clip animates).
             if (_inPlace)
             {
-                bool movesMaster = MovesMaster(_clip);
                 foreach (var character in characters)
                 {
                     character.transform.localPosition = new Vector3(0, character.transform.localPosition.y, 0);
-                    var master = movesMaster ? character.transform.Find(KitCommon.Master) : null;
+                    // The root bone a skeleton hangs from carries the game's own root motion; the deer's and the dogs' is
+                    // called RigRoot, not master.
+                    string bone = character.GetComponent<RigInfo>() is { } info && info.SkeletonRoot.Length > 0 ? info.SkeletonRoot : KitCommon.Master;
+                    var master = MovesMaster(_clip, bone) ? character.transform.Find(bone) : null;
                     if (master == null) continue;
-                    var rest = RestPosition(master, _clip);
+                    var rest = RestPosition(master, _clip, bone);
                     master.localPosition = new Vector3(rest.x, master.localPosition.y, rest.z);
                 }
             }
@@ -247,25 +276,26 @@ namespace Mjolnir.ModKit
             return characters.Count > 0;
         }
 
-        // Whether a clip moves master over the ground (its x or z), asked once per clip.
-        private bool MovesMaster(AnimationClip clip)
+        // Whether a clip moves a skeleton's root bone over the ground (its x or z), asked once per clip and bone.
+        private bool MovesMaster(AnimationClip clip, string bone)
         {
-            if (clip != _masterClip)
+            if (clip != _masterClip || bone != _masterBone)
             {
                 _masterClip = clip;
-                _movesMaster = AnimationUtility.GetCurveBindings(clip).Any(b => b.path == KitCommon.Master && b.type == typeof(Transform)
+                _masterBone = bone;
+                _movesMaster = AnimationUtility.GetCurveBindings(clip).Any(b => b.path == bone && b.type == typeof(Transform)
                                                                                && (b.propertyName == "m_LocalPosition.x" || b.propertyName == "m_LocalPosition.z"));
             }
             return _movesMaster;
         }
 
-        // Where master stands at rest under its character's root: the skeleton prefab's own, else where the clip starts it.
-        private static Vector3 RestPosition(Transform master, AnimationClip clip)
+        // Where the root bone stands at rest under its character's root: the skeleton prefab's own, else where the clip starts it.
+        private static Vector3 RestPosition(Transform master, AnimationClip clip, string bone)
         {
             var source = PrefabUtility.GetCorrespondingObjectFromSource(master);
             if (source != null) return source.localPosition;
             float At(string axis) =>
-                AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve(KitCommon.Master, typeof(Transform), "m_LocalPosition." + axis)) is { } curve
+                AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve(bone, typeof(Transform), "m_LocalPosition." + axis)) is { } curve
                     ? curve.Evaluate(0) : 0;
             return new Vector3(At("x"), 0, At("z"));
         }

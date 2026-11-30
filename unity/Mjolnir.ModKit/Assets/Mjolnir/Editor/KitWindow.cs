@@ -149,14 +149,14 @@ namespace Mjolnir.ModKit
                 Row(Status.Warn, s.GameWroteRigs ? "The game's skeletons are not imported yet" : "The game has written no skeleton yet: start ASKA with Mjolnir once (its main menu is enough)",
                     s.GameWroteRigs ? "Import" : null, RigImporter.ImportFromMenu);
             else if (s.GameHasNewer)
-                Row(Status.Warn, $"The game wrote newer skeletons or models than the kit's ({string.Join(", ", s.Rigs)})", "Import", RigImporter.ImportFromMenu);
-            else Row(Status.Ok, $"The game's skeletons: {string.Join(", ", s.Rigs)}", "Import Again", RigImporter.ImportFromMenu);
+                Row(Status.Warn, $"The game wrote newer skeletons or models than the kit's ({Groups(s.Rigs)})", "Import", RigImporter.ImportFromMenu);
+            else Row(Status.Ok, $"The game's skeletons: {Groups(s.Rigs)}", "Import Again", RigImporter.ImportFromMenu);
 
             if (s.Rigs.Count > 0)
             {
                 Row(s.HasModels ? Status.Ok : Status.Info, s.HasModels
                     ? "The characters wear the game's models (on this computer only, never in a bundle)"
-                    : "Bare skeletons: for the game's people on them, turn on \"Characters' models for the kit\" on Mjolnir's settings page in the game, start it once and import again");
+                    : "Bare skeletons: for the game's people and beasts on them, turn on \"Characters' models for the kit\" on Mjolnir's settings page in the game, start it once and import again");
                 Row(s.HasClips ? Status.Ok : Status.Info, s.HasClips
                     ? $"The game's own clips: {s.ClipCount}, to preview and learn from (on this computer only, never in a bundle)"
                     : "No clip of the game: for them, turn on \"The game's animations for the kit\" on Mjolnir's settings page in the game, start it once and import again");
@@ -224,6 +224,13 @@ namespace Mjolnir.ModKit
         private void OnSelectionChange() => Repaint();
 
         private enum Status { Ok, Info, Warn, Bad }
+
+        // The imported skeletons by group, since there are too many to name them all (the people, the beasts, the enemies).
+        private static string Groups(List<string> rigs) =>
+            string.Join(", ", rigs.GroupBy(KitCommon.KindOf).OrderBy(g => (int)g.Key)
+                                  .Select(g => g.Count() <= 4
+                                      ? $"{g.Key.ToString().ToLowerInvariant()}: {string.Join(", ", g.OrderBy(r => r, System.StringComparer.OrdinalIgnoreCase))}"
+                                      : $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}"));
 
         private void Row(Status status, string text, string action = null, Action act = null)
         {

@@ -44,12 +44,16 @@ editor first, or build from its menu and run the script with `-SkipBuild`.
 
 Animations and masks are made on the game's own skeletons, which the game itself writes out:
 
-1. Start the game with Mjolnir once. It writes the characters' skeletons — bone names and their pose, nothing else
-   of the game — to `Mjolnir/ModKit/rigs/` in the game's folder.
-2. **Mjolnir → Rigs → Import from the Game** makes `Assets/Mjolnir/Rigs/<rig>.prefab`, one per body: `ragnar` and
-   `aska` (the player's male and female), `peasant_male` and `peasant_female` (the villagers).
-3. **Mjolnir → Animation → Open Preview Stage** stands them in a lit scene, and **Preview Animation** plays a clip
-   on them without changing the scene.
+1. Start the game with Mjolnir once and wait a few seconds in its main menu. It writes the skeletons — bone names
+   and their pose, nothing else of the game — to `Mjolnir/ModKit/rigs/` in the game's folder: the people's, and one
+   for every animal and every enemy the game has.
+2. **Mjolnir → Rigs → Import from the Game** makes `Assets/Mjolnir/Rigs/<rig>.prefab`, one per skeleton: the
+   player's `ragnar` and `aska`, the villagers' `peasant_male` and `peasant_female`, and the beasts and enemies
+   under the game's own names (`Wolf`, `Bear`, `DeerF`, `Draugar`, `Skeleton`, `RavenDrake`…). Creatures that share
+   a skeleton share its file, which names them all.
+3. **Mjolnir → Animation → Open Preview Stage** stands them all in a lit scene, in rows by group — the player's
+   bodies, the villagers, the animals, the enemies — and **Preview Animation** plays a clip on them without
+   changing the scene. Select a character, or a whole group, in the Hierarchy and the clip plays only on it.
 
 Two settings on Mjolnir's settings page in the game write more of it for the kit, both off by default: the
 characters' models, so animations can be previewed on the game's own people, and the game's own animation clips.

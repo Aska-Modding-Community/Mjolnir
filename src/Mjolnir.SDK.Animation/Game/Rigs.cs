@@ -29,6 +29,9 @@ internal static class Rigs
     /// <summary>The skeletons written, once they are (the game's clips are read on them).</summary>
     public static IReadOnlyList<Skeleton> Skeletons { get; private set; } = [];
 
+    /// <summary>Whether every skeleton of the game is written: the people's and the creatures' (or the look gave up).</summary>
+    public static bool Written => s_written;
+
     // A body's name → the rig it is written as: itself, or the body with the same skeleton (a golem's on a man's).
     private static readonly Dictionary<string, string> s_rigOf = new(StringComparer.Ordinal);
     private static bool s_written;
@@ -67,13 +70,17 @@ internal static class Rigs
                 string name = BodyOf(Root(animator));
                 if (all.Count > bones.Count)
                     SdkLog.Info(GameAnimations.Source, $"Animations: the body {name} has {all.Count - bones.Count} bone(s) on a path taken already ({string.Join(", ", all.GroupBy(b => b.Path).Where(g => g.Count() > 1).Select(g => g.Key.Split('/').Last()))}): the first one is the skeleton's");
+                bool player = definition.TryCast<PlayerCharacterDefinition>() != null;
                 if (bodies.FirstOrDefault(b => b.Name == name) is { } known)
                 {
                     known.Definitions.Add(Describe(definition));
+                    if (player) known.Players.Add(name);
                     continue;
                 }
-                bodies.Add(new Body(name, animator, bones.Select(b => (b.Path, b.Bone.localPosition, b.Bone.localRotation)).ToList(),
-                                    [Describe(definition)], definition.character!));
+                var body = new Body(name, animator, bones.Select(b => (b.Path, b.Bone.localPosition, b.Bone.localRotation)).ToList(),
+                                    [Describe(definition)], definition.character!, []);
+                if (player) body.Players.Add(name);
+                bodies.Add(body);
             }
             if (bodies.Count == 0) return false;
 
@@ -84,7 +91,11 @@ internal static class Rigs
             {
                 var same = rigs.FirstOrDefault(r => SameSkeleton(body, r));
                 s_rigOf[body.Name] = same?.Name ?? body.Name;
-                if (same != null) same.Definitions.AddRange(body.Definitions.Select(d => $"{d} (body {body.Name})"));
+                if (same != null)
+                {
+                    same.Definitions.AddRange(body.Definitions.Select(d => $"{d} (body {body.Name})"));
+                    same.Players.AddRange(body.Players);
+                }
                 else rigs.Add(body);
             }
 
@@ -94,10 +105,8 @@ internal static class Rigs
             foreach (var rig in rigs)
             {
                 string text = Write(rig);
-                string path = Path.Combine(folder, rig.Name + ".rig");
-                if (File.Exists(path) && File.ReadAllText(path) == text) continue;
-                File.WriteAllText(path, text);
-                SdkLog.Info(GameAnimations.Source, $"Animations: the skeleton {rig.Name} written to {path} for the Mjolnir kit");
+                if (!RigFile.WriteIfChanged(folder, rig.Name, text)) continue;
+                SdkLog.Info(GameAnimations.Source, $"Animations: the skeleton {rig.Name} written to {Path.Combine(folder, rig.Name + ".rig")} for the Mjolnir kit");
             }
             Skeletons = rigs.Select(r => new Skeleton(r.Name, r.Bones)).ToList();
             SdkLog.Info(GameAnimations.Source,
@@ -114,6 +123,9 @@ internal static class Rigs
                         SdkLog.Error(GameAnimations.Source, $"Animations: writing the model {rig.Name} failed: {e}");
                     }
                 }
+            // The beasts of the world and what fights the settlement, beside the people (the item database has them all); while
+            // it is not loaded yet, the whole look happens again (writing a file that did not change costs nothing).
+            if (!CreatureRigs.ExportAll(folder)) return false;
         }
         catch (Exception e)
         {
@@ -138,10 +150,14 @@ internal static class Rigs
     public static Transform? Bone(Animator animator, string name) =>
         Bones(animator).Where(b => b.Bone.name == name).Select(b => b.Bone).FirstOrDefault();
 
-    private sealed record Body(string Name, Animator Animator, List<(string Path, Vector3 Position, Quaternion Rotation)> Bones, List<string> Definitions, GameObject Prefab);
+    private sealed record Body(string Name, Animator Animator, List<(string Path, Vector3 Position, Quaternion Rotation)> Bones, List<string> Definitions, GameObject Prefab, List<string> Players);
 
     /// <summary>Writes the skeletons (and the models, when they are asked for) again at the next look.</summary>
-    public static void ExportAgain() => s_written = false;
+    public static void ExportAgain()
+    {
+        s_written = false;
+        CreatureRigs.ExportAgain();
+    }
 
     private static string Describe(CharacterDefinition definition) =>
         $"{definition.name}{(definition.female ? " (female)" : "")}";
@@ -190,16 +206,14 @@ internal static class Rigs
             bindAngle = Math.Max(bindAngle, Quaternion.Angle(Quaternion.LookRotation(m.GetColumn(2), m.GetColumn(1)), bone.localRotation));
         }
 
-        var text = new StringBuilder();
-        text.Append(CultureInfo.InvariantCulture,
-            $"# Mjolnir rig {rig.Name} (avatar {animator.avatar?.name}, root motion from '{rootMotion}'; characters: {string.Join(", ", rig.Definitions)}): the game's skeleton, written by Mjolnir.SDK.Animation for the Mjolnir kit\n");
-        text.Append("# path from the avatar's root | local position | local rotation (x y z w) | where the pose comes from: asset (the character's prefab)\n");
-        foreach (var (path, position, rotation) in rig.Bones)
-            text.Append(CultureInfo.InvariantCulture,
-                $"{path}|{position.x:R} {position.y:R} {position.z:R}|{rotation.x:R} {rotation.y:R} {rotation.z:R} {rotation.w:R}|asset\n");
+        // A body the player plays, or a villager's: the kit lays the two groups out apart.
+        var kind = rig.Players.Count > 0 ? RigKind.Character : RigKind.Villager;
+        string text = RigFile.Text(rig.Name, kind, animator.avatar?.name, rootMotion, rig.Definitions,
+                                   rig.Bones.Select(b => new RigFile.Bone(b.Path, b.Position, b.Rotation)).ToList(),
+                                   "asset (the character's prefab)");
         SdkLog.Info(GameAnimations.Source, string.Create(CultureInfo.InvariantCulture,
-            $"Animations: the skeleton {rig.Name}: {rig.Bones.Count} bones from its prefab; the meshes' bind pose differs from it by up to {bindAngle:0.###}° and {bindDistance * 1000:0.##} mm; root motion from '{rootMotion}'"));
-        return text.ToString();
+            $"Animations: the skeleton {rig.Name} ({kind.ToString().ToLowerInvariant()}): {rig.Bones.Count} bones from its prefab; the meshes' bind pose differs from it by up to {bindAngle:0.###}° and {bindDistance * 1000:0.##} mm; root motion from '{rootMotion}'"));
+        return text;
     }
 
     // The body's name: its model's (the avatar's root), without the copy's and the duplicate's marks: `aska (1)` → `aska`.

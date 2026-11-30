@@ -36,7 +36,7 @@ internal static class GameClips
     public static bool Enabled => Setting?.Value == true;
 
     private const int Format = 1;
-    private const int MinimumBones = 10;     // a clip of the people moves their Biped, not a wolf's or a door's
+    private const int MinimumBones = 4;      // a clip of a character or a creature moves its bones, not a door's one hinge
     private const double BudgetMs = 8;       // a frame's share of the work
     private const float Same = 0.00001f;     // a value that does not change through the clip is written once
     private static readonly Vector3 MarkPosition = new(1234f, 1234f, 1234f);
@@ -58,7 +58,9 @@ internal static class GameClips
     public static void Tick()
     {
         if (!Enabled || s_done || KitExport.Clips is not { } clips) return;
-        if (s_work == null && Rigs.Skeletons.Count == 0) return; // not written yet (the main menu brings the bodies)
+        // Not until every skeleton is written (the main menu brings the bodies, then the item database the creatures): a clip
+        // is read on all of them at once, and one started on the people alone would leave the beasts' out.
+        if (s_work == null && (Rigs.Skeletons.Count == 0 || !Rigs.Written)) return;
         try
         {
             if (s_work == null)
@@ -90,6 +92,7 @@ internal static class GameClips
         private readonly List<string> _signed = []; // the stamps of the clips looked at to the end: written, or not the people's
         private readonly Transform _root;
         private readonly List<(string Path, Transform Bone)> _bones;
+        private readonly List<(string Name, HashSet<string> Paths)> _rigs;
         private readonly Animator _animator;
         private readonly Stopwatch _watch = Stopwatch.StartNew();
         private readonly StringBuilder _list = new();
@@ -97,13 +100,15 @@ internal static class GameClips
         private int _written, _skipped;
         private long _bytes;
 
-        private Work(string folder, string manifest, Queue<Item> todo, Transform root, List<(string, Transform)> bones, Animator animator)
+        private Work(string folder, string manifest, Queue<Item> todo, Transform root, List<(string, Transform)> bones,
+                     List<(string, HashSet<string>)> rigs, Animator animator)
         {
             _folder = folder;
             _manifest = manifest;
             _todo = todo;
             _root = root;
             _bones = bones;
+            _rigs = rigs;
             _animator = animator;
         }
 
@@ -132,7 +137,8 @@ internal static class GameClips
             Directory.CreateDirectory(folder);
             foreach (string old in Directory.GetFiles(folder)) File.Delete(old);
 
-            var skeleton = Union(Rigs.Skeletons);
+            var rigs = AllRigs();
+            var skeleton = Union(rigs);
             var root = new GameObject("Mjolnir clips").transform;
             try
             {
@@ -154,8 +160,11 @@ internal static class GameClips
                 }
                 var animator = root.gameObject.AddComponent<Animator>();
                 animator.applyRootMotion = false; // master's own movement is the root motion, as the game's avatars read it
-                SdkLog.Info(GameAnimations.Source, $"Animations: writing the game's clips for the Mjolnir kit to {folder} ({named.Count} to look at, on a skeleton of {bones.Count} bones)");
-                return new Work(folder, manifestPath, new Queue<Item>(named), root, bones, animator);
+                SdkLog.Info(GameAnimations.Source,
+                    $"Animations: writing the game's clips for the Mjolnir kit to {folder} ({named.Count} to look at, on the {rigs.Count} skeletons of the game in one, {bones.Count} bones)");
+                return new Work(folder, manifestPath, new Queue<Item>(named), root, bones,
+                                rigs.Select(r => (r.Name, new HashSet<string>(r.Bones.Select(b => b.Path), StringComparer.Ordinal))).ToList(),
+                                animator);
             }
             catch
             {
@@ -193,7 +202,8 @@ internal static class GameClips
             // clip that failed or went makes the next start write them again.
             File.WriteAllText(_manifest, Header(_signed) + _list);
             SdkLog.Info(GameAnimations.Source, string.Create(CultureInfo.InvariantCulture,
-                $"Animations: {_written} of the game's clips written for the Mjolnir kit ({_bytes / 1048576.0:0.0} MB, {_watch.Elapsed.TotalSeconds:0.0} s); {_skipped} left out (not the people's)"));
+                $"Animations: {_written} of the game's clips written for the Mjolnir kit ({_bytes / 1048576.0:0.0} MB, {_watch.Elapsed.TotalSeconds:0.0} s); " +
+                $"{_skipped} left out (no skeleton of the game moves with them)"));
             return false;
         }
 
@@ -218,7 +228,7 @@ internal static class GameClips
                 clipHandle.SetTime(clip.length * 0.5);
                 graph.Evaluate(0f);
                 var channels = new List<Channel>();
-                int moved = 0;
+                var moved = new List<string>();
                 foreach (var (path, bone) in _bones)
                 {
                     bool position = (bone.localPosition - MarkPosition).sqrMagnitude > 1e-6f;
@@ -227,9 +237,11 @@ internal static class GameClips
                     if (position) channels.Add(new Channel(path, bone, 0));
                     if (rotation) channels.Add(new Channel(path, bone, 1));
                     if (scale) channels.Add(new Channel(path, bone, 2));
-                    if ((position || rotation) && path.StartsWith("master/Bip001", StringComparison.Ordinal)) moved++;
+                    if (position || rotation) moved.Add(path);
                 }
-                if (moved < MinimumBones) return null;
+                if (moved.Count < MinimumBones) return null;
+                string madeFor = MadeFor(name, moved, _rigs);
+                if (madeFor.Length == 0) return null; // no skeleton of the game holds the bones it moves
 
                 float rate = clip.frameRate > 0 ? clip.frameRate : 30f;
                 int frames = Math.Max(1, (int)Math.Round(clip.length * rate)) + 1;
@@ -245,7 +257,7 @@ internal static class GameClips
                 File.WriteAllBytes(Path.Combine(_folder, file), data);
                 _bytes += data.Length;
                 return string.Create(CultureInfo.InvariantCulture,
-                    $"{name}|{file}|{clip.length:R}|{rate:R}|{(clip.isLooping ? 1 : 0)}|{frames}|{channels.Count}|{MadeFor(name)}\n");
+                    $"{name}|{file}|{clip.length:R}|{rate:R}|{(clip.isLooping ? 1 : 0)}|{frames}|{channels.Count}|{madeFor}\n");
             }
             finally
             {
@@ -318,14 +330,28 @@ internal static class GameClips
         return stream.ToArray();
     }
 
-    // The people's bones of every body in one skeleton: a path the first body has keeps its pose there (the player's woman
-    // first, the fullest), so every clip finds the bones it names.
-    private static List<(string Path, Vector3 Position, Quaternion Rotation)> Union(IReadOnlyList<Rigs.Skeleton> skeletons)
+    /// <summary>Every skeleton written for the kit, the people's first: what a clip is read on and matched against.</summary>
+    private static List<(string Name, List<(string Path, Vector3 Position, Quaternion Rotation)> Bones)> AllRigs()
+    {
+        var rigs = new List<(string, List<(string, Vector3, Quaternion)>)>();
+        foreach (var skeleton in Rigs.Skeletons.OrderBy(s => s.Name == "aska" ? 0 : s.Name == "ragnar" ? 1 : 2).ThenBy(s => s.Name, StringComparer.Ordinal))
+            rigs.Add((skeleton.Name, skeleton.Bones.Select(b => (b.Path, b.Position, b.Rotation)).ToList()));
+        foreach (var skeleton in CreatureRigs.Skeletons.OrderBy(s => s.Name, StringComparer.Ordinal))
+            rigs.Add((skeleton.Name, skeleton.Bones.Select(b => (b.Path, b.Position, b.Rotation)).ToList()));
+        return rigs;
+    }
+
+    // Every skeleton's bones in one: a path the first skeleton has keeps its pose there (the player's woman first, the
+    // fullest), so every clip of the game finds the bones it names, whichever body or beast it was made for. A path two
+    // skeletons share (the people and the beasts both use Biped names) is one bone here; what a clip writes to it is read the
+    // same whatever its rest pose, since every bone is set to a mark first.
+    private static List<(string Path, Vector3 Position, Quaternion Rotation)> Union(
+        List<(string Name, List<(string Path, Vector3 Position, Quaternion Rotation)> Bones)> rigs)
     {
         var union = new List<(string, Vector3, Quaternion)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var skeleton in skeletons.OrderBy(s => s.Name == "aska" ? 0 : s.Name == "ragnar" ? 1 : 2).ThenBy(s => s.Name, StringComparer.Ordinal))
-            foreach (var bone in skeleton.Bones)
+        foreach (var (_, bones) in rigs)
+            foreach (var bone in bones)
                 if (seen.Add(bone.Path)) union.Add(bone);
         return union;
     }
@@ -335,7 +361,7 @@ internal static class GameClips
 
     private static string Header(IReadOnlyList<string> stamps) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"# Mjolnir game clips, format {Format}: the game's own clips of the people, written by Mjolnir.SDK.Animation for the Mjolnir kit; only for this computer\n") +
+            $"# Mjolnir game clips, format {Format}: the game's own clips of its characters and creatures, written by Mjolnir.SDK.Animation for the Mjolnir kit; only for this computer\n") +
         string.Create(CultureInfo.InvariantCulture, $"# of the game's {stamps.Count} clips, {Signature(stamps)}\n") +
         "# clip|file|length (s)|frames per second|loops|frames|curves|made for\n";
 
@@ -352,11 +378,25 @@ internal static class GameClips
         return string.Create(CultureInfo.InvariantCulture, $"signature {hash:x16}");
     }
 
-    // The skeleton a clip was made for, by the game's names: the kit's folder for it.
-    private static string MadeFor(string name)
+    // The skeleton a clip was made for: the one that holds the most of the bones the clip moves, and at least half of them.
+    // The game names the people's clips after their bodies (aska_wave, peasant_male_walk), so such a name decides a tie; the
+    // beasts' clips are named every which way (bear_attack_01, Wolf_Idle, crawler_run), so the bones answer for them. Empty
+    // for a clip no skeleton of the game moves with: a door, a sail, a prop.
+    private static string MadeFor(string name, List<string> moved, List<(string Name, HashSet<string> Paths)> rigs)
     {
-        foreach (string rig in new[] { "peasant_female", "peasant_male", "ragnar", "aska" })
-            if (name.StartsWith(rig + "_", StringComparison.OrdinalIgnoreCase)) return rig;
-        return "";
+        string best = "";
+        int most = 0;
+        bool named = false;
+        foreach (var (rig, paths) in rigs)
+        {
+            int held = moved.Count(paths.Contains);
+            if (held * 2 < moved.Count) continue;
+            bool byName = name.StartsWith(rig + "_", StringComparison.OrdinalIgnoreCase);
+            if (held < most || (held == most && !(byName && !named))) continue;
+            best = rig;
+            most = held;
+            named = byName;
+        }
+        return best;
     }
 }

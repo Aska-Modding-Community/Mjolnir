@@ -41,42 +41,42 @@ internal static class BodyModels
 
     private enum MapKind { Color, Normal, Mask }
 
-    /// <summary>Writes one body's model when it changed; true when it wrote it. Main thread, in a running game.</summary>
-    public static bool Write(string rig, Animator animator, GameObject prefab, string modelsFolder)
+    /// <summary>
+    /// Writes one body's model when it changed; true when it wrote it. Main thread, in a running game.
+    /// <paramref name="skeleton"/> is the name of the bone the model's skeleton hangs from (<c>master</c> on the people and most
+    /// beasts, <c>RigRoot</c> on the deer and the dogs): a part bound to other bones belongs to another skeleton and is left out.
+    /// </summary>
+    public static bool Write(string rig, Animator animator, GameObject prefab, string modelsFolder, string skeleton = "master",
+                             bool stiffParts = false)
     {
         var root = animator.avatarRoot ?? animator.transform;
         var groups = Groups(prefab);
         var manifest = new StringBuilder();
-        manifest.Append(CultureInfo.InvariantCulture, $"# Mjolnir model {rig} ({prefab.name}): the game's character, written by Mjolnir.SDK.Animation for the Mjolnir kit; only for this computer\n");
+        manifest.Append(CultureInfo.InvariantCulture, $"# Mjolnir model {rig} ({prefab.name}), meshes v2: the game's character, written by Mjolnir.SDK.Animation for the Mjolnir kit; only for this computer\n");
         manifest.Append("# part|index|name|mesh file|path from the avatar's root|position|rotation (x y z w)|scale|group|shown by default|root bone\n");
         manifest.Append("# bones|index|bone paths separated by ;\n# material|index|slot|name|shader|colour map file|cut out by alpha|normal map file|mask map file|the shader's numbers for the mask\n");
-        var meshes = new List<(string File, Mesh Mesh)>();
+        var meshes = new List<Part>();
         // A map by the texture and what it is (one texture may be two maps, two textures may share a name), each in a file of its own.
         var textures = new Dictionary<(IntPtr Texture, MapKind Kind), (string File, Texture2D Texture)>();
         var textureFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var skipped = new List<string>();
+        var baked = new List<string>();
+        var stiff = new List<string>();
+        var read = new List<string>();
+        string under = skeleton + "/";
         int index = 0;
-        foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        bool InSkeleton(string path) => path == skeleton || path.StartsWith(under, StringComparison.Ordinal);
+        void AddPart(Renderer renderer, Mesh mesh, Part.Skinning? skin, string[] paths, string rootBone)
         {
-            var mesh = renderer.sharedMesh;
-            var bones = renderer.bones;
-            if (mesh == null || bones == null || bones.Length == 0) continue;
-            string[] paths = bones.Select(b => b == null ? "" : KitFiles.PathOf(root, b)).ToArray();
-            if (!paths.Any(p => p.StartsWith("master/", StringComparison.Ordinal))) continue; // another skeleton's (the raven's form)
-            if (!mesh.isReadable)
-            {
-                skipped.Add(renderer.name);
-                continue;
-            }
             string file = $"{index:00}-{KitFiles.Safe(renderer.name)}.mesh";
-            meshes.Add((file, mesh));
+            meshes.Add(new Part(file, mesh, skin, skin is { Made: true }));
             var (group, shown) = groups.TryGetValue(renderer.Pointer, out var g) ? g : ("base", renderer.gameObject.activeSelf);
             var t = renderer.transform;
             var position = root.InverseTransformPoint(t.position);
             var rotation = Quaternion.Inverse(root.rotation) * t.rotation;
             var scale = t.lossyScale;
             manifest.Append(CultureInfo.InvariantCulture,
-                $"part|{index}|{renderer.name}|{file}|{KitFiles.PathOf(root, t)}|{position.x:R} {position.y:R} {position.z:R}|{rotation.x:R} {rotation.y:R} {rotation.z:R} {rotation.w:R}|{scale.x:R} {scale.y:R} {scale.z:R}|{group}|{(shown ? 1 : 0)}|{(renderer.rootBone != null ? KitFiles.PathOf(root, renderer.rootBone) : "")}\n");
+                $"part|{index}|{renderer.name}|{file}|{KitFiles.PathOf(root, t)}|{position.x:R} {position.y:R} {position.z:R}|{rotation.x:R} {rotation.y:R} {rotation.z:R} {rotation.w:R}|{scale.x:R} {scale.y:R} {scale.z:R}|{group}|{(shown ? 1 : 0)}|{rootBone}\n");
             manifest.Append(CultureInfo.InvariantCulture, $"bones|{index}|{string.Join(";", paths)}\n");
             var materials = renderer.sharedMaterials;
             for (int slot = 0; materials != null && slot < materials.Length; slot++)
@@ -104,6 +104,58 @@ internal static class BodyModels
             }
             index++;
         }
+
+        foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            var mesh = renderer.sharedMesh;
+            var bones = renderer.bones;
+            if (mesh == null || bones == null || bones.Length == 0) continue;
+            string[] paths = bones.Select(b => b == null ? "" : KitFiles.PathOf(root, b)).ToArray();
+            if (!paths.Any(InSkeleton)) continue; // another skeleton's (the raven's form)
+            string rootBone = renderer.rootBone != null ? KitFiles.PathOf(root, renderer.rootBone) : "";
+            if (mesh.isReadable)
+            {
+                AddPart(renderer, mesh, null, paths, rootBone);
+                continue;
+            }
+            // A mesh the game marked unreadable (most of the beasts' and some of the people's) carries neither vertices nor
+            // weights: its shape is baked back out of the renderer and its weights read bone by bone (SkinRecovery), so it
+            // bends with the skeleton as the game's own does.
+            var skeletonRoot = root.Find(skeleton);
+            if (skeletonRoot != null && SkinRecovery.Read(renderer, skeletonRoot) is { } skin)
+            {
+                read.Add(renderer.name);
+                AddPart(renderer, skin.Mesh, new Part.Skinning(skin.Weights, skin.Binds, true),
+                        skin.Bones.Select(b => b == null ? "" : KitFiles.PathOf(root, b)).ToArray(), rootBone);
+                continue;
+            }
+            // Nothing could be read back: the shape as it stands, held by one bone, which no longer bends.
+            var hold = renderer.rootBone ?? bones.FirstOrDefault(b => b != null);
+            if (Snapshot(renderer, hold) is not { } snapshot)
+            {
+                skipped.Add(renderer.name);
+                continue;
+            }
+            baked.Add(renderer.name);
+            string holdPath = KitFiles.PathOf(root, hold!);
+            AddPart(renderer, snapshot.Mesh, Part.Skinning.OneBone(snapshot.Bind), [holdPath], holdPath);
+        }
+
+        // A part of the model that never bends (the stone jotuns are plain meshes under their bones): taken only for the
+        // beasts and the enemies, where the game has them, and held by the bone it hangs from.
+        if (stiffParts)
+            foreach (var renderer in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                if (mesh == null || !mesh.isReadable) continue;
+                var hold = renderer.transform.parent;
+                while (hold != null && hold != root && !InSkeleton(KitFiles.PathOf(root, hold))) hold = hold.parent;
+                if (hold == null || hold == root || !InSkeleton(KitFiles.PathOf(root, hold))) continue;
+                string holdPath = KitFiles.PathOf(root, hold);
+                stiff.Add(renderer.name);
+                AddPart(renderer, mesh, Part.Skinning.OneBone(hold.worldToLocalMatrix * renderer.transform.localToWorldMatrix),
+                        [holdPath], holdPath);
+            }
         foreach (var ((_, kind), (file, texture)) in textures)
             manifest.Append(CultureInfo.InvariantCulture, $"# texture {file}: {kind}, {texture.width}x{texture.height} {texture.format}\n");
 
@@ -114,10 +166,10 @@ internal static class BodyModels
         Directory.CreateDirectory(folder);
         foreach (string old in Directory.GetFiles(folder)) File.Delete(old);
         long bytes = 0;
-        foreach (var (file, mesh) in meshes)
+        foreach (var part in meshes)
         {
-            byte[] data = MeshBytes(mesh);
-            File.WriteAllBytes(Path.Combine(folder, file), data);
+            byte[] data = MeshBytes(part.Mesh, part.Skin);
+            File.WriteAllBytes(Path.Combine(folder, part.File), data);
             bytes += data.Length;
         }
         foreach (var ((_, kind), (file, texture)) in textures)
@@ -127,11 +179,42 @@ internal static class BodyModels
             File.WriteAllBytes(Path.Combine(folder, file), png);
             bytes += png.Length;
         }
+        foreach (var part in meshes)
+            if (part.Made) UnityEngine.Object.Destroy(part.Mesh); // the ones baked here
         File.WriteAllText(manifestPath, text); // last: the kit reads a folder whose model.txt is there
         string left = skipped.Count > 0 ? $"; left out, not readable: {string.Join(", ", skipped)}" : "";
+        string snapped = read.Count > 0 ? $"; skin read back bone by bone: {string.Join(", ", read)}" : "";
+        if (baked.Count > 0) snapped += $"; snapped as they stand, not bending: {string.Join(", ", baked)}";
+        if (stiff.Count > 0) snapped += $"; stiff parts: {string.Join(", ", stiff)}";
         SdkLog.Info(GameAnimations.Source, string.Create(CultureInfo.InvariantCulture,
-            $"Animations: the model {rig} written to {folder} for the Mjolnir kit: {meshes.Count} parts, {textures.Count} textures, {bytes / 1048576.0:0.0} MB{left}"));
+            $"Animations: the model {rig} written to {folder} for the Mjolnir kit: {meshes.Count} parts, {textures.Count} textures, {bytes / 1048576.0:0.0} MB{snapped}{left}"));
         return true;
+    }
+
+    // A mesh the game keeps unreadable, snapped as it stands in the prefab: the shape in the renderer's own space, held by one
+    // bone (its bind matrix takes that bone's space to the part's), since a snapshot carries no weights. Null when it failed.
+    private static (Mesh Mesh, Matrix4x4 Bind)? Snapshot(SkinnedMeshRenderer renderer, Transform? hold)
+    {
+        if (hold == null) return null;
+        Mesh? mesh = null;
+        try
+        {
+            mesh = new Mesh { name = renderer.sharedMesh != null ? renderer.sharedMesh.name : renderer.name };
+            renderer.BakeMesh(mesh);
+            if (mesh.vertexCount == 0)
+            {
+                UnityEngine.Object.Destroy(mesh);
+                return null;
+            }
+            // The bake has no scale of the renderer in it, so the bind pose must have none either.
+            return (mesh, hold.worldToLocalMatrix * Matrix4x4.TRS(renderer.transform.position, renderer.transform.rotation, Vector3.one));
+        }
+        catch (Exception e)
+        {
+            if (mesh != null) UnityEngine.Object.Destroy(mesh);
+            SdkLog.Warn(GameAnimations.Source, $"Animations: the part {renderer.name} could not be snapped for the Mjolnir kit ({e.Message})");
+            return null;
+        }
     }
 
     // The parts the game's appearance switches: hair styles and facial hair, each style's renderers; the first one shown.
@@ -262,9 +345,21 @@ internal static class BodyModels
         map.Apply();
     }
 
+    /// <summary>A part of a model as it is written: its file, its mesh, and the skin to write when the mesh carries none.</summary>
+    private sealed record Part(string File, Mesh Mesh, Part.Skinning? Skin, bool Made)
+    {
+        /// <summary>A skin written beside a mesh that has none: a weight per vertex and a bind pose per bone.</summary>
+        public sealed record Skinning(BoneWeight[] Weights, Matrix4x4[] Binds, bool Made)
+        {
+            /// <summary>Every vertex on one bone: a snapshot or a part that never bends.</summary>
+            public static Skinning OneBone(Matrix4x4 bind) => new([], [bind], true);
+        }
+    }
+
     // A mesh as the kit reads it: "MJM2", then vertices, normals, UVs, bone weights, bind poses, each sub-mesh's triangles and
     // the tangents, each with its count first (MJM1 had no tangents: the kit made its own, which a normal map does not match).
-    private static byte[] MeshBytes(Mesh mesh)
+    // With a skin, a mesh the game keeps unreadable: its weights and bind poses were read back, or it hangs on one bone.
+    private static byte[] MeshBytes(Mesh mesh, Part.Skinning? skin = null)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
@@ -278,19 +373,37 @@ internal static class BodyModels
         var uv = mesh.uv;
         writer.Write(uv.Length);
         foreach (var u in uv) { writer.Write(u.x); writer.Write(u.y); }
-        var weights = mesh.boneWeights;
-        writer.Write(weights.Length);
-        foreach (var w in weights)
+        if (skin != null)
         {
-            writer.Write(w.boneIndex0); writer.Write(w.weight0);
-            writer.Write(w.boneIndex1); writer.Write(w.weight1);
-            writer.Write(w.boneIndex2); writer.Write(w.weight2);
-            writer.Write(w.boneIndex3); writer.Write(w.weight3);
+            writer.Write(vertices.Length);
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var w = i < skin.Weights.Length ? skin.Weights[i] : new BoneWeight { boneIndex0 = 0, weight0 = 1f };
+                writer.Write(w.boneIndex0); writer.Write(w.weight0);
+                writer.Write(w.boneIndex1); writer.Write(w.weight1);
+                writer.Write(w.boneIndex2); writer.Write(w.weight2);
+                writer.Write(w.boneIndex3); writer.Write(w.weight3);
+            }
+            writer.Write(skin.Binds.Length);
+            foreach (var m in skin.Binds)
+                for (int i = 0; i < 16; i++) writer.Write(m[i]);
         }
-        var bindposes = mesh.bindposes;
-        writer.Write(bindposes.Length);
-        foreach (var m in bindposes)
-            for (int i = 0; i < 16; i++) writer.Write(m[i]);
+        else
+        {
+            var weights = mesh.boneWeights;
+            writer.Write(weights.Length);
+            foreach (var w in weights)
+            {
+                writer.Write(w.boneIndex0); writer.Write(w.weight0);
+                writer.Write(w.boneIndex1); writer.Write(w.weight1);
+                writer.Write(w.boneIndex2); writer.Write(w.weight2);
+                writer.Write(w.boneIndex3); writer.Write(w.weight3);
+            }
+            var bindposes = mesh.bindposes;
+            writer.Write(bindposes.Length);
+            foreach (var m in bindposes)
+                for (int i = 0; i < 16; i++) writer.Write(m[i]);
+        }
         writer.Write(mesh.subMeshCount);
         for (int s = 0; s < mesh.subMeshCount; s++)
         {

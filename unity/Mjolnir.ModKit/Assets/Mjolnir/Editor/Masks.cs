@@ -40,10 +40,12 @@ namespace Mjolnir.ModKit
         [MenuItem("Mjolnir/Platform/Make Mjolnir's Masks", priority = 110)]
         public static void Make()
         {
-            var paths = AllPaths();
+            // The platform's UpperBody is the people's: its parts are named by the Biped bones the player and the villagers
+            // share, and Mjolnir plays it on them. A beast's skeleton is left out, so the bundle holds only what it is for.
+            var paths = PeoplePaths();
             if (paths.Count == 0)
             {
-                Debug.LogError("Mjolnir kit: no skeleton imported (Mjolnir > Rigs > Import from the Game)");
+                Debug.LogError("Mjolnir kit: no skeleton of the people imported (Mjolnir > Rigs > Import from the Game)");
                 return;
             }
             Save(Mask("UpperBody", paths, BodyPart.UpperBody), PlatformFolder);
@@ -134,8 +136,14 @@ namespace Mjolnir.ModKit
         }
 
         /// <summary>Every bone's path of the imported skeletons, the shorter first (a parent before its children).</summary>
-        public static List<string> AllPaths() =>
-            RigImporter.Imported().SelectMany(RigImporter.Paths).Distinct().OrderBy(p => p.Count(c => c == '/')).ThenBy(p => p, StringComparer.Ordinal).ToList();
+        public static List<string> AllPaths() => PathsOf(RigImporter.Imported());
+
+        /// <summary>The same for the people's skeletons only (the player's bodies and the villagers').</summary>
+        public static List<string> PeoplePaths() =>
+            PathsOf(RigImporter.Imported().Where(r => KitCommon.KindOf(r) == RigKind.Character || KitCommon.KindOf(r) == RigKind.Villager));
+
+        private static List<string> PathsOf(IEnumerable<string> rigs) =>
+            rigs.SelectMany(RigImporter.Paths).Distinct().OrderBy(p => p.Count(c => c == '/')).ThenBy(p => p, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>The New Mask dialog: a name, the parts of the body, and the mod's bundle folder it goes into.</summary>

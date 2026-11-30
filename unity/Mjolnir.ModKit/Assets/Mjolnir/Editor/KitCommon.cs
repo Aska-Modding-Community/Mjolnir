@@ -11,7 +11,10 @@ namespace Mjolnir.ModKit
     /// <summary>What several of the kit's tools share: the mods' folders, a file's clips, the skeletons' order, assets written in place.</summary>
     internal static class KitCommon
     {
-        /// <summary>The name of the game's skeleton root under a rig's own root; what is beside it is a model's part.</summary>
+        /// <summary>
+        /// The name of the game's skeleton root under a rig's own root on the people and most beasts; what is beside it is a
+        /// model's part. A skeleton may name another (the deer's and the dogs' is <c>RigRoot</c>): ask <see cref="RootBoneOf"/>.
+        /// </summary>
         public const string Master = "master";
 
         // Unity's own clip in a model file, for its import preview: no clip of the file's.
@@ -33,18 +36,40 @@ namespace Mjolnir.ModKit
         public static IEnumerable<AnimationClip> ClipsIn(string path) =>
             AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Where(c => !c.name.StartsWith(PreviewClipPrefix, StringComparison.Ordinal));
 
-        /// <summary>The imported skeletons in the order the kit shows them: the player's Ragnar and Aska first, then the others by name.</summary>
+        /// <summary>
+        /// The imported skeletons in the order the kit shows them: the player's Ragnar and Aska first, then the villagers, then
+        /// the beasts, then what fights the settlement, each group by name.
+        /// </summary>
         public static List<string> RigsInOrder() =>
-            RigImporter.Imported().OrderBy(r => r == "ragnar" ? 0 : r == "aska" ? 1 : 2).ThenBy(r => r, StringComparer.Ordinal).ToList();
+            RigImporter.Imported()
+                       .OrderBy(r => (int)KindOf(r))
+                       .ThenBy(r => r == "ragnar" ? 0 : r == "aska" ? 1 : 2)
+                       .ThenBy(r => r, StringComparer.OrdinalIgnoreCase)
+                       .ToList();
+
+        /// <summary>What an imported skeleton is in the game; a character's when the kit has no prefab for it.</summary>
+        public static RigKind KindOf(string rig) => Info(rig) is { } info ? info.Kind : RigKind.Character;
+
+        /// <summary>The game's characters or creatures on an imported skeleton; none when the kit has no prefab for it.</summary>
+        public static string[] Covers(string rig) => Info(rig) is { } info ? info.Covers : new string[0];
+
+        /// <summary>The name of the bone an imported skeleton hangs from (<c>master</c>, <c>RigRoot</c>).</summary>
+        public static string RootBoneOf(string rig) =>
+            Info(rig) is { } info && info.SkeletonRoot.Length > 0 ? info.SkeletonRoot : Master;
+
+        /// <summary>What the game said an imported skeleton is, null when the kit has no prefab for it.</summary>
+        public static RigInfo Info(string rig) =>
+            AssetDatabase.LoadAssetAtPath<GameObject>($"{RigImporter.RigsFolder}/{rig}.prefab")?.GetComponent<RigInfo>();
 
         /// <summary>
-        /// Leaves only the skeleton on a copy of a rig's prefab: its root and the <c>master</c> bones, without the model's parts
-        /// beside them (the game's meshes and materials) or any renderer.
+        /// Leaves only the skeleton on a copy of a rig's prefab: its root and the bones under the one it hangs from, without the
+        /// model's parts beside them (the game's meshes and materials) or any renderer.
         /// </summary>
         public static void StripToSkeleton(GameObject instance)
         {
+            string master = instance.GetComponent<RigInfo>() is { } info && info.SkeletonRoot.Length > 0 ? info.SkeletonRoot : Master;
             foreach (var child in instance.transform.Cast<Transform>().ToList())
-                if (child.name != Master) Object.DestroyImmediate(child.gameObject);
+                if (child.name != master) Object.DestroyImmediate(child.gameObject);
             foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true)) Object.DestroyImmediate(renderer);
         }
 
