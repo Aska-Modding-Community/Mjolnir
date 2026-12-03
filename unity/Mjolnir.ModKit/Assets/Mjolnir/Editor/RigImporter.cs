@@ -89,6 +89,8 @@ namespace Mjolnir.ModKit
             // objects (its parts showed no mesh until it was imported again).
             foreach (string rig in rigs.Keys)
                 AssetDatabase.ImportAsset($"{RigsFolder}/{rig}.prefab", ImportAssetOptions.ForceUpdate);
+            // A mod's file taken for another program's skeleton may be on one of these.
+            AnimationImport.SkeletonsChanged();
             if (files.Length > 0) Masks.Make();
             LastClips = GameClips.Import(kit);
             PreviewStage.SyncCharacters();

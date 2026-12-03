@@ -140,7 +140,7 @@ internal sealed class ModAnimations(Func<Assembly, (string Id, string? Folder)?>
         return (modId, folder == null ? bundle : Path.GetFullPath(Path.Combine(folder, bundle)));
     }
 
-    private static (string Id, string? Folder)? OwnerOf(Assembly assembly)
+    internal static (string Id, string? Folder)? OwnerOf(Assembly assembly)
     {
         var strings = ModStringsRegistry.ForAssembly(assembly);
         if (strings == null) return null;

@@ -99,7 +99,7 @@ internal sealed class GameAnimations : IAnimationSource
     }
 
     // An asset of a bundle, the bundle loaded once for every module (SharedBundles).
-    private static T? Asset<T>(string path, string asset, string owner) where T : Object
+    internal static T? Asset<T>(string path, string asset, string owner) where T : Object
     {
         if (s_assets.TryGetValue((path, asset), out var known)) return known?.TryCast<T>();
         T? found = null;

@@ -24,6 +24,11 @@ namespace Mjolnir.ModKit
     /// Checked with Blender 5.2: a skeleton exported by the kit, a bone turned and the armature moved in Blender, the file
     /// written with Blender's own defaults and with the armature alone; both came back with every bone at the game's rest pose
     /// on the first frame (0°, 0 mm).
+    /// <para>
+    /// A file on a beast's skeleton whose bones are not the people's Biped (the deer's and the dogs' hang from <c>RigRoot</c>:
+    /// <c>RigPelvis</c>, <c>RigSpine1</c>…; the crawlers' from <c>master</c> without <c>Bip001</c>) is known by its bones'
+    /// names against every imported skeleton (<see cref="SkeletonOf"/>), and its paths start at that skeleton's root bone.
+    /// </para>
     /// </summary>
     public sealed class AnimationImport : AssetPostprocessor
     {
@@ -43,7 +48,8 @@ namespace Mjolnir.ModKit
 
         /// <summary>
         /// Marks a file the kit made humanoid itself (once: a file set back to generic by hand stays so). Such a file is a
-        /// source for Bake Humanoid Clips to Rig and stays out of bundles.
+        /// source for Bake Humanoid Clips to Rig and stays out of bundles. A marked file found on a skeleton of the game after
+        /// all (one imported since) goes back to a generic model and loses the mark.
         /// </summary>
         public const string HumanoidSourceSetting = "mjolnir:humanoid-source";
 
@@ -52,19 +58,30 @@ namespace Mjolnir.ModKit
         // is a second import, which only OnPostprocessAllAssets may start.
         private static readonly List<string> s_toHumanoid = new List<string>();
 
+        // A file the kit made humanoid although its skeleton is the game's (a kit that knew only the people's skeletons, or one
+        // that had imported none yet): it goes back to a generic model.
+        private static readonly List<string> s_toGeneric = new List<string>();
+
         private void OnPostprocessModel(GameObject root)
         {
             if (!assetPath.StartsWith(BundleBuilder.ModsFolder + "/", StringComparison.Ordinal) || assetImporter is not ModelImporter model) return;
-            if (model.animationType != ModelImporterAnimationType.Generic || (model.userData ?? "").Contains(HumanoidSourceSetting)) return;
+            if ((model.userData ?? "").Contains(HumanoidSourceSetting))
+            {
+                if (HasGameSkeleton(root)) s_toGeneric.Add(assetPath);
+                return;
+            }
+            if (model.animationType != ModelImporterAnimationType.Generic) return;
             if (HasGameSkeleton(root) || !HasBody(root)) return;
             s_toHumanoid.Add(assetPath);
         }
 
         private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
         {
-            if (s_toHumanoid.Count == 0) return;
+            if (s_toHumanoid.Count == 0 && s_toGeneric.Count == 0) return;
             var paths = s_toHumanoid.Distinct().ToList();
+            var generic = s_toGeneric.Distinct().ToList();
             s_toHumanoid.Clear();
+            s_toGeneric.Clear();
             foreach (string path in paths)
             {
                 if (AssetImporter.GetAtPath(path) is not ModelImporter importer) continue;
@@ -74,6 +91,42 @@ namespace Mjolnir.ModKit
                 importer.SaveAndReimport();
                 Debug.Log($"Mjolnir kit: {path} has a skeleton of its own, not the game's: it is humanoid now, a source to bake " +
                           "onto a skeleton of the game (Mjolnir > Animation > Bake Humanoid Clips to Rig), and stays out of the bundle");
+            }
+            foreach (string path in generic) BackToGeneric(path);
+        }
+
+        private static void BackToGeneric(string path)
+        {
+            if (AssetImporter.GetAtPath(path) is not ModelImporter importer) return;
+            string data = importer.userData ?? "";
+            importer.animationType = ModelImporterAnimationType.Generic;
+            // The clip settings the kit gave a humanoid source (the turn and height baked into the pose) are no generic clip's.
+            if (data.Contains(ClipSettingsSetting)) importer.clipAnimations = new ModelImporterClipAnimation[0];
+            importer.userData = Marked(Marked(data, HumanoidSourceSetting, false), ClipSettingsSetting, false);
+            importer.SaveAndReimport();
+            Debug.Log($"Mjolnir kit: {path} is on a skeleton of the game after all ({SkeletonName(path)}): it is a generic model again, " +
+                      "not a humanoid source");
+        }
+
+        private static string SkeletonName(string path)
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            return root == null ? "?" : HasPeopleSkeleton(root) ? "the people's" : SkeletonOf(root)?.Rig ?? "?";
+        }
+
+        /// <summary>
+        /// Forgets the skeletons' bones the kit knew and looks again at every file it made humanoid: one on a skeleton imported
+        /// since goes back to a generic model. Import Rigs calls it.
+        /// </summary>
+        public static void SkeletonsChanged()
+        {
+            s_rigs = null;
+            foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { BundleBuilder.ModsFolder }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (AssetImporter.GetAtPath(path) is not ModelImporter importer || !(importer.userData ?? "").Contains(HumanoidSourceSetting)) continue;
+                var root = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (root != null && HasGameSkeleton(root)) BackToGeneric(path);
             }
         }
 
@@ -123,8 +176,80 @@ namespace Mjolnir.ModKit
             return settings == null || (settings.lockRootRotation && settings.lockRootHeightY);
         }
 
-        private static bool HasGameSkeleton(GameObject root) =>
+        /// <summary>Whether a model file is on a skeleton of the game: the people's, or any other the kit imported.</summary>
+        public static bool HasGameSkeleton(GameObject root) => HasPeopleSkeleton(root) || SkeletonOf(root) != null;
+
+        // The people's skeleton and every beast's on the same Biped (master, Bip001 …): their clips are fitted by GamePath(path).
+        private static bool HasPeopleSkeleton(GameObject root) =>
             root.GetComponentsInChildren<Transform>(true).Any(t => t.name == Master || t.name.StartsWith("Bip001", StringComparison.Ordinal));
+
+        /// <summary>A skeleton of the game a model file is on: the imported rig, the bone it hangs from and the bones right under it.</summary>
+        public sealed class GameSkeleton
+        {
+            public string Rig, RootBone;
+            public HashSet<string> Bones, UnderRoot;
+        }
+
+        // The least of a file's bones that must be a skeleton's for the file to be on it, beside half of them.
+        private const int MinimumBones = 4;
+
+        private static List<GameSkeleton> s_rigs;
+
+        // Every imported skeleton's bones by name, read once (SkeletonsChanged forgets them when Import Rigs runs).
+        private static List<GameSkeleton> Rigs()
+        {
+            if (s_rigs != null) return s_rigs;
+            var rigs = new List<GameSkeleton>();
+            foreach (string rig in RigImporter.Imported().OrderBy(r => r, StringComparer.Ordinal))
+            {
+                string rootBone = KitCommon.RootBoneOf(rig);
+                var paths = RigImporter.Paths(rig).ToList();
+                if (paths.Count == 0) continue;
+                rigs.Add(new GameSkeleton
+                {
+                    Rig = rig,
+                    RootBone = rootBone,
+                    Bones = new HashSet<string>(paths.Select(p => p.Substring(p.LastIndexOf('/') + 1)), StringComparer.Ordinal),
+                    UnderRoot = new HashSet<string>(paths.Select(p => p.Split('/')).Where(p => p.Length == 2).Select(p => p[1]), StringComparer.Ordinal),
+                });
+            }
+            return s_rigs = rigs;
+        }
+
+        /// <summary>
+        /// The imported skeleton of the game whose bones a model file's nodes are, null for none: the one that names the most of
+        /// them, the smaller on a tie (a deer's bones are all a dog's too). At least <see cref="MinimumBones"/> and half the
+        /// file's nodes (its renderers' own left out) must be its bones: a file from Blender may lack the skeleton's root
+        /// (exported as the armature alone) or have a node above it (the file's own), and a mesh on it a node of its own.
+        /// </summary>
+        public static GameSkeleton SkeletonOf(GameObject root) => SkeletonsOf(root).FirstOrDefault();
+
+        /// <summary>
+        /// Every imported skeleton of the game whose bones a model file's nodes are, the likeliest first (as
+        /// <see cref="SkeletonOf"/> chooses): the people's files fit several (the player's two bodies, the villagers', the
+        /// beasts on the same Biped), and only the bones' places tell them apart.
+        /// </summary>
+        public static IEnumerable<GameSkeleton> SkeletonsOf(GameObject root)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t != root.transform && t.GetComponent<Renderer>() == null) names.Add(t.name);
+            return Rigs().Select(rig => (Rig: rig, Count: names.Count(rig.Bones.Contains)))
+                         .Where(m => m.Count >= MinimumBones && m.Count * 2 >= names.Count)
+                         .OrderByDescending(m => m.Count).ThenBy(m => m.Rig.Bones.Count).ThenBy(m => m.Rig.Rig, StringComparer.Ordinal)
+                         .Select(m => m.Rig).ToList();
+        }
+
+        /// <summary>
+        /// A node's path in a model file as the path of a bone of the game's skeleton from its rig's root (<c>RigRoot/RigPelvis</c>,
+        /// <c>master/Bip001/…</c>), the skeleton's root bone included; null for a node that is no bone of it.
+        /// </summary>
+        public static string RigPath(string path, GameSkeleton skeleton)
+        {
+            if (path.Length == 0) return null;
+            string fitted = (skeleton.RootBone == Master ? GamePath(path) : null) ?? GamePath(path, skeleton);
+            return fitted == null ? null : fitted.Length == 0 ? skeleton.RootBone : fitted;
+        }
 
         private static bool HasBody(GameObject root) =>
             root.GetComponentsInChildren<Transform>(true).Any(t => t.name.EndsWith("Hips", StringComparison.OrdinalIgnoreCase) || t.name.EndsWith("Pelvis", StringComparison.OrdinalIgnoreCase));
@@ -136,14 +261,19 @@ namespace Mjolnir.ModKit
         {
             if (assetPath.StartsWith(BundleBuilder.ModsFolder + "/", StringComparison.Ordinal) && PlainNames.Contains(clip.name, StringComparer.OrdinalIgnoreCase))
                 clip.name = System.IO.Path.GetFileNameWithoutExtension(assetPath);
-            if (!Applies || !HasGameSkeleton(root)) return; // another skeleton's clip is a humanoid source, fitted by baking
+            if (!Applies) return;
+            // The people's paths as ever; another skeleton of the game's by its own root bone; another skeleton's clip is a
+            // humanoid source, fitted by baking.
+            var skeleton = HasPeopleSkeleton(root) ? null : SkeletonOf(root);
+            if (skeleton == null && !HasPeopleSkeleton(root)) return;
+            Func<string, string> gamePath = skeleton == null ? (Func<string, string>)GamePath : p => GamePath(p, skeleton);
             int bar = clip.name.LastIndexOf('|');
             if (bar >= 0 && bar < clip.name.Length - 1) clip.name = clip.name.Substring(bar + 1);
             if (!KeepsEveryBone(assetImporter)) LeaveRestToTheGame(root, clip);
             int moved = 0;
             foreach (var binding in AnimationUtility.GetCurveBindings(clip))
             {
-                string path = GamePath(binding.path);
+                string path = gamePath(binding.path);
                 if (path == binding.path) continue;
                 var curve = AnimationUtility.GetEditorCurve(clip, binding);
                 AnimationUtility.SetEditorCurve(clip, binding, null);
@@ -155,9 +285,9 @@ namespace Mjolnir.ModKit
             }
             foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
             {
-                string path = GamePath(binding.path);
+                string path = gamePath(binding.path);
                 if (path == binding.path) continue;
-                var keys = AnimationUtility.GetObjectReferenceCurve(clip, binding);
+                var keys =AnimationUtility.GetObjectReferenceCurve(clip, binding);
                 AnimationUtility.SetObjectReferenceCurve(clip, binding, null);
                 if (path == null) continue;
                 var fitted = binding;
@@ -165,7 +295,7 @@ namespace Mjolnir.ModKit
                 AnimationUtility.SetObjectReferenceCurve(clip, fitted, keys);
             }
             if (moved > 0)
-                Debug.Log($"Mjolnir kit: {assetPath}: the clip {clip.name} fitted to the game's skeleton ({moved} curve(s) moved to the game's paths)");
+                Debug.Log($"Mjolnir kit: {assetPath}: the clip {clip.name} fitted to the game's skeleton{(skeleton != null ? " " + skeleton.Rig : "")} ({moved} curve(s) moved to the game's paths)");
         }
 
         // A bone's position, rotation or scale that stands at the file's rest pose all through the clip comes out of the clip,
@@ -294,6 +424,24 @@ namespace Mjolnir.ModKit
             if (parts[0].StartsWith("Bip001", StringComparison.Ordinal) || parts[0].StartsWith("Bone ", StringComparison.Ordinal))
                 return Master + "/" + path;
             return parts.Any(p => p.StartsWith("Bip001", StringComparison.Ordinal)) ? path : null;
+        }
+
+        /// <summary>
+        /// A path of the file as a skeleton of the game that is not the people's names it: from its root bone on (the deer's and
+        /// the dogs' <c>RigRoot</c>), the root bone itself the clip's root (root motion), a path that starts below it (the
+        /// armature exported alone: <c>RigPelvis/…</c>) put under it; null for the program's own nodes above it.
+        /// </summary>
+        public static string GamePath(string path, GameSkeleton skeleton)
+        {
+            if (path.Length == 0) return path;
+            string[] parts = path.Split('/');
+            int at = Array.IndexOf(parts, skeleton.RootBone);
+            if (at >= 0)
+                return at == parts.Length - 1 ? "" : string.Join("/", parts.Skip(at + 1).Prepend(skeleton.RootBone));
+            for (int i = 0; i < parts.Length; i++)
+                if (skeleton.UnderRoot.Contains(parts[i]))
+                    return string.Join("/", parts.Skip(i).Prepend(skeleton.RootBone));
+            return null;
         }
     }
 }

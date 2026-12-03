@@ -1,1 +1,19 @@
 #nullable enable
+Mjolnir.SDK.Animation.ModSkin
+Mjolnir.SDK.Animation.ModSkin.Asset.get -> string!
+Mjolnir.SDK.Animation.ModSkin.BundlePath.get -> string!
+Mjolnir.SDK.Animation.ModSkin.FullName.get -> string!
+Mjolnir.SDK.Animation.ModSkin.ModId.get -> string!
+Mjolnir.SDK.Animation.ModSkin.Name.get -> string!
+Mjolnir.SDK.Animation.ModSkin.Wear(UnityEngine.Transform! character) -> Mjolnir.SDK.Animation.WornSkin?
+Mjolnir.SDK.Animation.Skins
+Mjolnir.SDK.Animation.WornSkin
+Mjolnir.SDK.Animation.WornSkin.Dispose() -> void
+Mjolnir.SDK.Animation.WornSkin.IsVisible.get -> bool
+Mjolnir.SDK.Animation.WornSkin.IsVisible.set -> void
+Mjolnir.SDK.Animation.WornSkin.IsWorn.get -> bool
+Mjolnir.SDK.Animation.WornSkin.Skin.get -> Mjolnir.SDK.Animation.ModSkin!
+override Mjolnir.SDK.Animation.ModSkin.ToString() -> string!
+override Mjolnir.SDK.Animation.WornSkin.ToString() -> string!
+static Mjolnir.SDK.Animation.Skins.Add(string! name, string! bundle, string! asset) -> Mjolnir.SDK.Animation.ModSkin!
+static Mjolnir.SDK.Animation.Skins.Find(string! fullName) -> Mjolnir.SDK.Animation.ModSkin?

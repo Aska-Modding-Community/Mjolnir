@@ -16,6 +16,8 @@ namespace Mjolnir.ModKit
     /// A model file with animations (an FBX from Blender, Maya, 3ds Max, Cascadeur) goes in as its clips, each a clip of its
     /// own named after its action (<see cref="ClipsFolder"/>), and not as the file: the game finds an asset of a bundle only by
     /// the name it was put in under (it has no call that looks inside an asset), and a file's mesh is nothing the game wants.
+    /// A model file without clips skinned to a skeleton of the game (armour, clothes) goes in as a prefab per skinned mesh, named after the
+    /// mesh's node (<see cref="SkinBuilder"/>), not as the file either.
     /// </para>
     /// </summary>
     public static class BundleBuilder
@@ -115,6 +117,7 @@ namespace Mjolnir.ModKit
         {
             var assets = new List<string>();
             var clipNames = new Dictionary<string, string>();
+            var skinNames = new Dictionary<string, string>();
             foreach (string file in Directory.GetFiles(bundle, "*", SearchOption.AllDirectories)
                                              .Where(f => !f.EndsWith(".meta") && !f.EndsWith(".cs"))
                                              .Select(f => f.Replace('\\', '/'))
@@ -129,9 +132,23 @@ namespace Mjolnir.ModKit
                     continue;
                 }
                 var clips = importer != null ? KitCommon.ClipsIn(file).ToList() : new List<AnimationClip>();
+                // A file with clips goes in as its clips alone: Blender writes the kit's stick figure back with an animation.
+                var skins = importer != null && clips.Count == 0 ? SkinBuilder.Make(mod, Path.GetFileName(bundle), file) : null;
+                if (skins != null)
+                    foreach (string skin in skins)
+                    {
+                        string name = Path.GetFileNameWithoutExtension(skin);
+                        if (skinNames.TryGetValue(name, out string first))
+                        {
+                            Debug.LogWarning($"Mjolnir kit: {file}: a skinned mesh named {name} is already in the bundle from {first}; this one is left out (rename its object)");
+                            continue;
+                        }
+                        skinNames[name] = file;
+                        assets.Add(skin);
+                    }
                 if (clips.Count == 0)
                 {
-                    assets.Add(file);
+                    if (skins == null) assets.Add(file);
                     continue;
                 }
                 string folder = $"{ClipsFolder}/{mod}/{Path.GetFileName(bundle)}";

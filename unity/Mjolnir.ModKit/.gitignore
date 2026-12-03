@@ -27,6 +27,9 @@ sysinfo.txt
 # Clips the bundle build takes out of mods' model files (BundleBuilder.ClipsFolder): made again by every build.
 /Assets/Mjolnir/Clips/
 /Assets/Mjolnir/Clips.meta
+# Skinned meshes the bundle build makes prefabs of (SkinBuilder.Folder): made again by every build.
+/Assets/Mjolnir/Skins/
+/Assets/Mjolnir/Skins.meta
 # The preview stage (PreviewStage): made again by the kit when missing.
 /Assets/Mjolnir/Preview/
 /Assets/Mjolnir/Preview.meta
