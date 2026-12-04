@@ -3,6 +3,18 @@
 The platform has one version for the loader, the SDK and its modules. Mods built against an earlier minor version
 must be rebuilt.
 
+## 0.4.11 — 2026-12-05
+
+### Fixed
+
+- An item named by its asset name could be its recipe. The game gives some recipes the very name of the item they make
+  (`Item_Materials_LinenThread`, `Item_Materials_Linen`), the recipe first in its database, so a recipe's part named so
+  asked for the recipe and could never be crafted, `Items.Give` gave the recipe, and an item based on such a name was
+  refused. A name now means the item; a recipe's base, a place in `MadeAt` and a building's base are found by their
+  kind.
+
+Mods built against 0.4.0 to 0.4.10 work unchanged: nothing was added to the API or taken out of it.
+
 ## 0.4.10 — 2026-12-04
 
 ### Added
