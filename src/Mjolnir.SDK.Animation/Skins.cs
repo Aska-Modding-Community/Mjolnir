@@ -20,7 +20,7 @@ namespace Mjolnir.SDK.Animation;
 /// decides there (what the character wears is the mod's to keep and to send).
 /// </remarks>
 /// <example><code>
-/// var chest = Skins.Add("chest", "bundles/t1_chest", "SM_Wulfar_T1_Chest");
+/// var chest = Skins.Add("chest", "bundles/t1_chest", "SM_DogArmor_T1_Chest");
 /// // later, with the character's object (its skeleton under it):
 /// WornSkin? worn = chest.Wear(dog.transform);
 /// worn?.Dispose(); // takes it off

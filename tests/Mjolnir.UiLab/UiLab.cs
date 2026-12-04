@@ -107,7 +107,7 @@ public sealed class UiLab : Mod
         // The dog armour's skinned meshes, made in Blender on the game's Dog skeleton, for the "skins" scenario (its bundles
         // are the armour mod's, not kept here).
         if (Autopilot.Enabled && Autopilot.Scenario == "skins")
-            foreach (var (name, asset) in new[] { ("chest", "SM_Wulfar_T1_Chest"), ("hood", "SM_Wulfar_T1_LeatherHood"), ("legguards", "SM_Wulfar_T1_LegGuards"), ("shoulders", "SM_Wulfar_T1_Shoulders") })
+            foreach (var (name, asset) in new[] { ("chest", "SM_DogArmor_T1_Chest"), ("hood", "SM_DogArmor_T1_LeatherHood"), ("legguards", "SM_DogArmor_T1_LegGuards"), ("shoulders", "SM_DogArmor_T1_Shoulders") })
                 Autopilot.DogArmourSkins.Add(Mjolnir.SDK.Animation.Skins.Add(name, $"bundles/t1_{name}", asset));
         // A building of several construction stages with a cost of its own, for the "buildings" scenario.
         if (Autopilot.Enabled && Autopilot.Scenario is "buildings" or "cart research")
