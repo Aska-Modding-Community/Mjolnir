@@ -89,6 +89,22 @@ public class ItemsTests
         Assert.Equal(("BigSpool", 2), (spool.ModelAsset, updates));
     }
 
+    [Fact]
+    public void AnItemsCardShowsItsIconUntilItGetsAPictureOfItsOwn()
+    {
+        var registry = Registry();
+        var twine = registry.AddItem(Caller, "twine", "Item_Materials_BasicRope", "items/twine.png", null);
+        Assert.Null(twine.PreviewPath);
+        int updates = 0, version = twine.Version;
+        registry.Updated += () => updates++;
+        Assert.Same(twine, twine.WithPreview("items/twine_card.png"));
+        Assert.Equal(System.IO.Path.GetFullPath(@"C:\Mods\Test\items\twine_card.png"), twine.PreviewPath); // relative to the mod's folder
+        Assert.Equal((1, version + 1), (updates, twine.Version)); // the game side gives an item made already its picture
+        twine.WithPreview("items/twine_card.png");
+        Assert.Equal(1, updates); // the same picture again changes nothing
+        Assert.Throws<ArgumentException>(() => twine.WithPreview(" "));
+    }
+
     [Theory]
     [InlineData("", "TwineSpool")]
     [InlineData("bundles/models", " ")]

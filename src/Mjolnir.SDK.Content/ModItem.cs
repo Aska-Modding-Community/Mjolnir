@@ -10,6 +10,7 @@ public sealed class ModItem
     private readonly string? _folder;
     private readonly Action _changed;
     private string? _modelPath;
+    private string? _previewPath;
     private string? _modelAsset;
     private int _version, _modelVersion;
     private float? _minimumDamage, _maximumDamage;
@@ -99,6 +100,18 @@ public sealed class ModItem
     /// <summary>Its picture's file (full path); null for the base item's picture.</summary>
     public string? IconPath { get; }
 
+    /// <summary>
+    /// The picture its hover card shows (full path), when it has one of its own (<see cref="WithPreview"/>); null for its
+    /// <see cref="IconPath"/>, as an item added without one shows.
+    /// </summary>
+    public string? PreviewPath
+    {
+        get
+        {
+            lock (_lock) return _previewPath;
+        }
+    }
+
     /// <summary>How many fit in one slot; null for the base item's.</summary>
     public int? StackSize { get; }
 
@@ -167,6 +180,26 @@ public sealed class ModItem
             _modelVersion++;
         }
         _changed(); // the game side gives an item made already its model
+        return this;
+    }
+
+    /// <summary>
+    /// Gives the item's hover card a picture of its own: <paramref name="picture"/>, a PNG or JPG file relative to the mod's
+    /// folder. Without one the card shows the item's icon. The game's items show a wide picture there, 2 : 1
+    /// (1024 x 512): the item close up in the world, on a rock, planks or a stand, the forest out of focus behind it. The
+    /// card keeps a picture's proportions, so a square icon shows smaller than theirs. Returns the item.
+    /// </summary>
+    public ModItem WithPreview(string picture)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(picture);
+        string path = ContentRegistry.Resolve(_folder, picture);
+        lock (_lock)
+        {
+            if (_previewPath == path) return this;
+            _previewPath = path;
+            _version++;
+        }
+        _changed(); // the game side gives an item made already its picture
         return this;
     }
 

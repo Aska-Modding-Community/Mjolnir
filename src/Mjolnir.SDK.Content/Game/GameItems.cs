@@ -195,6 +195,7 @@ internal static class GameItems
         {
             if (MakeItem(index, item) is not { } info) continue;
             var template = index.Find(item.BasedOn);
+            if (item.PreviewPath != null && ContentPictures.Picture(item.PreviewPath) is { } preview) info.previewImage = preview;
             GameEquipment.Set(info, item, template, list);
             GameModels.Dress(info, item, template);
             if (Append(index, info)) added.Add(info);
