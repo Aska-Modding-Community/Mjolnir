@@ -178,12 +178,17 @@ internal static partial class Autopilot
             var forward = Vector3.ProjectOnPlane(worldCamera.transform.forward, Vector3.up).normalized;
             var dropped = new List<GameObject>();
             int n = 0;
-            foreach (var info in new[] { worldRope, worldTwine, worldSpool, db.GetItemInfo("Item_Wood_Sticks") })
+            // Then the cured hide, UiLab's spool on it (a base with no room below its look) and the dog armour's pieces when
+            // that mod is in.
+            var droppedInfos = new List<ItemInfo?> { worldRope, worldTwine, worldSpool, db.GetItemInfo("Item_Wood_Sticks"),
+                                                     db.GetItemInfo("Item_Materials_LeatherCuredHide"), db.GetItemInfo("Item_mjolnir.test.uilab_lab_hide_spool") };
+            droppedInfos.AddRange(Items(db).Where(i => i.name.Contains("dogarmor", StringComparison.OrdinalIgnoreCase) && i.spawnObject != null).Take(4));
+            foreach (var info in droppedInfos)
             {
                 if (info == null) continue;
                 var context = ItemObjectSpawnContext.WORLD;
                 int quantity = 1;
-                var position = start + forward * 4.5f + worldCamera.transform.right * (1.4f + 0.5f * n++) + Vector3.up * 0.4f;
+                var position = start + forward * 4.5f + worldCamera.transform.right * (-1.6f + 0.6f * n++) + Vector3.up * 0.4f;
                 var rotation = Quaternion.identity;
                 var scale = Vector3.one;
                 var one = info.SpawnObject(ref context, ref quantity, ref position, ref rotation, ref scale, null, true);
@@ -205,7 +210,7 @@ internal static partial class Autopilot
                                                                                && r.bounds.max.y > ground - 0.5f && r.bounds.max.y < ground + 0.6f && r.bounds.size.y < 3f)
                                                          .Take(6)
                                                          .Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.name} ({LayerMask.LayerToName(r.gameObject.layer)}, collider {r.GetComponent<Collider>() != null}) top {r.bounds.max.y:0.###}"));
-                Log(string.Create(CultureInfo.InvariantCulture, $"Models: dropped {one.name} rests at {place.y:0.###}, {Vector3.Distance(place, start):0.##} m from the player, on the screen at {worldCamera.WorldToScreenPoint(place).x:0},{worldCamera.WorldToScreenPoint(place).y:0}: its look from {look:0.###}, {look - body:0.###} above its body (from {body:0.###}), the terrain at {ground:0.###}; ray: {string.Join(", ", hits)}; renderers there: {string.Join(", ", under)}"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"Models: dropped {one.name} rests at {place.y:0.###}, its look {look - ground:0.###} above the terrain, {Vector3.Distance(place, start):0.##} m from the player, on the screen at {worldCamera.WorldToScreenPoint(place).x:0},{worldCamera.WorldToScreenPoint(place).y:0}: its look from {look:0.###}, {look - body:0.###} above its body (from {body:0.###}), the terrain at {ground:0.###}; ray: {string.Join(", ", hits)}; renderers there: {string.Join(", ", under)}"));
             }
             Shot("models-dropped");
             yield return AfterShot;
