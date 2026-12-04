@@ -15,17 +15,17 @@ namespace Mjolnir.UiLab;
 
 /// <summary>
 /// The "skins" scenario (autopilot.once containing "skins"): a mod's skinned meshes made in Blender on the game's Dog skeleton
-/// (the wulfar armour) worn by the settlement's dog through <see cref="Skins"/>. It needs UiLab's bundles <c>t1_chest</c>,
+/// (the dog armour) worn by the settlement's dog through <see cref="Skins"/>. It needs UiLab's bundles <c>t1_chest</c>,
 /// <c>t1_hood</c>, <c>t1_legguards</c>, <c>t1_shoulders</c> (not in the repository: the armour is a mod of its own): build
-/// the kit's bundles with the armour's files in <c>Assets/Mods/Mjolnir.WulfarArmor</c> and copy
-/// <c>Build/Bundles/Mjolnir.WulfarArmor/*</c> into the game's <c>Mods/Mjolnir.UiLab/bundles/</c> after deploying UiLab.
+/// the kit's bundles with the armour's files in <c>Assets/Mods/Mjolnir.DogArmor</c> and copy
+/// <c>Build/Bundles/Mjolnir.DogArmor/*</c> into the game's <c>Mods/Mjolnir.UiLab/bundles/</c> after deploying UiLab.
 /// In the world (the save, hosted): the dog found by its avatar, the player put beside it, each piece worn and measured
 /// against the dog's own body (how far its vertices lie from the body's, standing and while the dog moves), hidden, shown,
 /// taken off, and refused on the player (another skeleton); screenshots from a camera of its own.
 /// </summary>
 internal static partial class Autopilot
 {
-    public static readonly List<ModSkin> WulfarSkins = [];
+    public static readonly List<ModSkin> DogArmourSkins = [];
 
     private static IEnumerator<float> SkinsScenario()
     {
@@ -39,7 +39,7 @@ internal static partial class Autopilot
         var dogs = Object.FindObjectsByType<Animator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)
                          .Where(a => a.avatar != null && a.avatar.name.StartsWith("dog", StringComparison.OrdinalIgnoreCase)).ToList();
         var player = LocalPlayer.Combatant.Position;
-        Log($"Skins: {WulfarSkins.Count} skins added; {dogs.Count} dog(s): {string.Join("; ", dogs.Select(d => $"{d.name} at {Vector3.Distance(d.transform.position, player):0} m"))}");
+        Log($"Skins: {DogArmourSkins.Count} skins added; {dogs.Count} dog(s): {string.Join("; ", dogs.Select(d => $"{d.name} at {Vector3.Distance(d.transform.position, player):0} m"))}");
         var dog = dogs.OrderBy(d => Vector3.Distance(d.transform.position, player)).FirstOrDefault();
         if (dog == null)
         {
@@ -55,7 +55,7 @@ internal static partial class Autopilot
         Log($"Skins: the dog {character.name}, its body {body?.name} ({body?.sharedMesh?.vertexCount} vertices), root bone {RigRootOf(character)?.name}");
 
         var worn = new List<WornSkin>();
-        foreach (var skin in WulfarSkins)
+        foreach (var skin in DogArmourSkins)
         {
             var piece = skin.Wear(character);
             Log($"Skins: {skin} worn: {piece != null}");
@@ -90,7 +90,7 @@ internal static partial class Autopilot
             yield return 0.3f;
             Log($"Skins: {worn[0]} shown: visible {worn[0].IsVisible}, renderers drawn {Drawn(character)}");
         }
-        var onPlayer = WulfarSkins.FirstOrDefault()?.Wear(GameManagersPlayer()!);
+        var onPlayer = DogArmourSkins.FirstOrDefault()?.Wear(GameManagersPlayer()!);
         Log($"Skins: worn on the player (another skeleton): {onPlayer != null} (false expected)");
         foreach (var piece in worn) piece.Dispose();
         yield return 0.5f;

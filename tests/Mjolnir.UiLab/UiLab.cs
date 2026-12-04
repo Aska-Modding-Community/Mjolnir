@@ -104,11 +104,11 @@ public sealed class UiLab : Mod
         if (Autopilot.Enabled && Autopilot.Scenario == "mixamo")
             foreach (string name in Autopilot.MixamoNames)
                 Autopilot.MixamoClips.Add(Mjolnir.SDK.Animation.AnimationsExtensions.Add(name.Replace(' ', '_').ToLowerInvariant(), "bundles/mixamo", name));
-        // The wulfar armour's skinned meshes, made in Blender on the game's Dog skeleton, for the "skins" scenario (its bundles
+        // The dog armour's skinned meshes, made in Blender on the game's Dog skeleton, for the "skins" scenario (its bundles
         // are the armour mod's, not kept here).
         if (Autopilot.Enabled && Autopilot.Scenario == "skins")
             foreach (var (name, asset) in new[] { ("chest", "SM_Wulfar_T1_Chest"), ("hood", "SM_Wulfar_T1_LeatherHood"), ("legguards", "SM_Wulfar_T1_LegGuards"), ("shoulders", "SM_Wulfar_T1_Shoulders") })
-                Autopilot.WulfarSkins.Add(Mjolnir.SDK.Animation.Skins.Add(name, $"bundles/t1_{name}", asset));
+                Autopilot.DogArmourSkins.Add(Mjolnir.SDK.Animation.Skins.Add(name, $"bundles/t1_{name}", asset));
         // A building of several construction stages with a cost of its own, for the "buildings" scenario.
         if (Autopilot.Enabled && Autopilot.Scenario is "buildings" or "cart research")
             Mjolnir.SDK.Content.Buildings.Add("lab_hut", basedOn: "Item_Structures_BuilderHutL1").Needs("Item_Wood_Sticks", 3);
@@ -119,6 +119,11 @@ public sealed class UiLab : Mod
                 .WithModel("../Mjolnir.AltarExample/bundles/models", "Altar", stage: 0)
                 .WithConstructionModel("../Mjolnir.AltarExample/bundles/models", "Altar", stage: 1)
                 .WithModel("../Mjolnir.AltarExample/bundles/models", "Altar", stage: 2);
+        // ItemsExample's spool model on the cured hide, a base whose collider leaves no room below its look, for the "models"
+        // scenario: the model must still rest above the drawn ground.
+        if (Autopilot.Enabled && Autopilot.Scenario == "models")
+            Mjolnir.SDK.Content.Items.Add("lab_hide_spool", "Item_Materials_LeatherCuredHide")
+                .WithModel("../Mjolnir.ItemsExample/bundles/models", "TwineSpool");
         // Items of a kind with what makes them the mod's, for the "equipment" scenario.
         if (Autopilot.Enabled && Autopilot.Scenario == "equipment")
         {
