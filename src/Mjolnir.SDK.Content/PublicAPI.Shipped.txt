@@ -103,12 +103,14 @@ Mjolnir.SDK.Content.ModItem.ModId.get -> string!
 Mjolnir.SDK.Content.ModItem.ModelAsset.get -> string?
 Mjolnir.SDK.Content.ModItem.ModelPath.get -> string?
 Mjolnir.SDK.Content.ModItem.Name.get -> string!
+Mjolnir.SDK.Content.ModItem.PreviewPath.get -> string?
 Mjolnir.SDK.Content.ModItem.StackSize.get -> int?
 Mjolnir.SDK.Content.ModItem.WithArmor(float armor) -> Mjolnir.SDK.Content.ModItem!
 Mjolnir.SDK.Content.ModItem.WithAttribute(string! attribute, float value) -> Mjolnir.SDK.Content.ModItem!
 Mjolnir.SDK.Content.ModItem.WithDamage(float minimum, float maximum) -> Mjolnir.SDK.Content.ModItem!
 Mjolnir.SDK.Content.ModItem.WithDurability(float durability) -> Mjolnir.SDK.Content.ModItem!
 Mjolnir.SDK.Content.ModItem.WithModel(string! bundle, string! asset) -> Mjolnir.SDK.Content.ModItem!
+Mjolnir.SDK.Content.ModItem.WithPreview(string! picture) -> Mjolnir.SDK.Content.ModItem!
 Mjolnir.SDK.Content.ModRecipe
 Mjolnir.SDK.Content.ModRecipe.AssetName.get -> string!
 Mjolnir.SDK.Content.ModRecipe.BasedOn.get -> string!

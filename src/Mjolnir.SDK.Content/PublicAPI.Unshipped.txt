@@ -1,3 +1,1 @@
 #nullable enable
-Mjolnir.SDK.Content.ModItem.PreviewPath.get -> string?
-Mjolnir.SDK.Content.ModItem.WithPreview(string! picture) -> Mjolnir.SDK.Content.ModItem!

@@ -55,6 +55,15 @@ Animations and masks are made on the game's own skeletons, which the game itself
    bodies, the villagers, the animals, the enemies — and **Preview Animation** plays a clip on them without
    changing the scene. Select a character, or a whole group, in the Hierarchy and the clip plays only on it.
 
+### Skins: armour and clothes worn by a character
+
+A model file skinned in Blender to one of these skeletons (export the skeleton with **Rigs → Export as FBX**, keep
+its bones where they are) and dropped without clips into a bundle folder goes into the bundle as one prefab per
+skinned mesh, named after the mesh's object. Its bind poses are made again from the game's skeleton at rest, so
+Blender's scale on the bones does no harm, and each material slot is put on the mod's own `.mat` file of the same name
+anywhere in the mod's folder (a slot without one keeps a plain material, with a warning). The mod wears it with
+`Skins.Add(name, bundle, asset).Wear(character)` (Mjolnir.SDK.Animation).
+
 Two settings on Mjolnir's settings page in the game write more of it for the kit, both off by default: the
 characters' models, so animations can be previewed on the game's own people, and the game's own animation clips.
 Everything the game writes there stays on your computer.

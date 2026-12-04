@@ -3,6 +3,32 @@
 The platform has one version for the loader, the SDK and its modules. Mods built against an earlier minor version
 must be rebuilt.
 
+## 0.4.10 — 2026-12-04
+
+### Added
+
+- Skins (`Skins.Add`, `ModSkin`, `WornSkin`, in `Mjolnir.SDK.Animation`): a mod's own skinned meshes made on a skeleton
+  of the game — armour, clothes, a harness from Blender — worn by a character so that they bend with it.
+  `Skins.Add(name, bundle, asset)` names a mesh in a bundle the Mjolnir kit built, `ModSkin.Wear(character)` binds it to
+  the character's own bones and gives a `WornSkin` (`IsWorn`, `IsVisible`, `Dispose` takes it off); `Skins.Find` by full
+  name. A worn skin is shown on the machine that put it on: what a character wears is the mod's to keep and to send.
+- `ModItem.WithPreview(picture)`: an item's hover card shows a picture of its own instead of its icon. The game's items
+  show a wide one there, 2 : 1, the item close up in the world.
+- **Mjolnir kit**: the game writes a skeleton for every animal and every enemy it has, beside the people's, into
+  `Mjolnir/ModKit/rigs/` (a few seconds in the main menu); Import from the Game makes one prefab per skeleton under the
+  game's names (`Wolf`, `Bear`, `DeerF`, `Draugar`…), and the Preview Stage stands them in rows by group and plays a clip
+  only on what is selected. A model file skinned to one of these skeletons, with no clips, goes into its bundle as one
+  prefab per skinned mesh, named after the mesh's object, its bind poses made again from the game's skeleton at rest and
+  its material slots put on the mod's `.mat` files of the same names: what `Skins.Add` loads.
+
+### Fixed
+
+- A mod item's model could sink into the ground: its collider kept only the room its base's collider left round the
+  base's look, and some bases leave none below it (the cured hide). The collider now keeps the base's room on each side
+  apart, and never less than 5 cm, since the ground is drawn above the terrain the physics knows.
+
+Mods built against 0.4.0 to 0.4.9 work unchanged: nothing was taken out of the API.
+
 ## 0.4.9 — 2026-11-25
 
 ### Added
