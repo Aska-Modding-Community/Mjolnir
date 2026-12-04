@@ -322,15 +322,17 @@ internal static class GameItems
 }
 
 /// <summary>
-/// The game's item database by asset name: the first entry of a name as the list holds them, then the mods' content made
-/// (<see cref="GameItems.Made"/>). Read once for a list and kept while the list keeps its length, so finding an item never
-/// walks the database.
+/// The game's item database by asset name, then the mods' content made (<see cref="GameItems.Made"/>). Read once for a
+/// list and kept while the list keeps its length, so finding an item never walks the database. A name the game gives
+/// both a recipe and the item it makes (<c>Item_Materials_LinenThread</c>) is the item to <see cref="Find"/> and the
+/// recipe to <see cref="Find{T}"/> of a recipe's type.
 /// </summary>
 internal sealed class ItemIndex
 {
     private static ItemIndex? s_last;
 
     private readonly Dictionary<string, ItemInfo> _byName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<ItemInfo>> _shared = new(StringComparer.Ordinal);
     private int _count;
 
     private ItemIndex(Il2CppSystem.Collections.Generic.List<ItemInfo> list)
@@ -340,7 +342,11 @@ internal sealed class ItemIndex
         for (int i = 0; i < _count; i++)
         {
             var info = list[i];
-            if (info != null) _byName.TryAdd(info.name, info);
+            if (info != null) Add(info);
+        }
+        foreach (var (name, entries) in _shared)
+        {
+            if (SameName.Item(entries, e => e.TryCast<BlueprintInfo>() != null) is { } item) _byName[name] = item;
         }
     }
 
@@ -354,10 +360,26 @@ internal sealed class ItemIndex
         return s_last = new ItemIndex(list);
     }
 
+    /// <summary>The item of that name: of several, the first that is not a recipe.</summary>
     public ItemInfo? Find(string assetName)
     {
         if (_byName.TryGetValue(assetName, out var info) && info != null) return info;
         return GameItems.Made.Values.FirstOrDefault(m => m != null && m.name == assetName);
+    }
+
+    /// <summary>The first entry of that name that is a <typeparamref name="T"/> (a recipe, a structure's template).</summary>
+    public T? Find<T>(string assetName) where T : Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase
+    {
+        if (_shared.TryGetValue(assetName, out var entries)) return SameName.First(entries, e => e.TryCast<T>());
+        return Find(assetName)?.TryCast<T>();
+    }
+
+    private void Add(ItemInfo info)
+    {
+        string name = info.name;
+        if (_byName.TryAdd(name, info)) return;
+        if (!_shared.TryGetValue(name, out var entries)) _shared[name] = entries = [_byName[name]];
+        entries.Add(info);
     }
 
     /// <summary>An entry was added to the list's end.</summary>

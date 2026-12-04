@@ -46,7 +46,7 @@ internal static class GameRecipes
             known.adjustedParts = new Il2CppReferenceArray<ItemInfoQuantity>(parts.ToArray());
             return made;
         }
-        var template = index.Find(recipe.BasedOn)?.TryCast<CraftBlueprintInfo>();
+        var template = index.Find<CraftBlueprintInfo>(recipe.BasedOn);
         if (template == null)
         {
             ContentLog.WarnOnce($"{recipe}: no game recipe '{recipe.BasedOn}' to make it from");
@@ -79,7 +79,7 @@ internal static class GameRecipes
         {
             if (!wanted.Any(w => w.Pointer == list.Pointer)) wanted.Add(list);
         }
-        if (recipe.Places.Count == 0 && lists.Index.Find(recipe.BasedOn) is { } template)
+        if (recipe.Places.Count == 0 && lists.Index.Find<CraftBlueprintInfo>(recipe.BasedOn) is { } template)
         {
             foreach (var list in lists.Making(template)) Want(list);
         }
@@ -183,7 +183,7 @@ internal static class GameRecipes
                 if (Hand == null) problem = "the player's own crafting list was not found";
                 return Hand == null ? [] : [Hand];
             }
-            var template = Index.Find(place)?.TryCast<StructureTemplate>();
+            var template = Index.Find<StructureTemplate>(place);
             if (template == null)
             {
                 problem = $"no structure '{place}' in the game";

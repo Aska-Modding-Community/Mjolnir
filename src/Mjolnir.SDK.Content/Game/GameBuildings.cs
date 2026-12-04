@@ -31,7 +31,7 @@ internal static class GameBuildings
         {
             var template = building.BaseBuilding != null && depth < 16
                 ? Make(index, building.BaseBuilding, depth + 1)?.TryCast<NodeTemplate>()
-                : index.Find(building.BasedOn)?.TryCast<NodeTemplate>();
+                : index.Find<NodeTemplate>(building.BasedOn);
             if (template == null)
             {
                 ContentLog.WarnOnce($"{building}: no structure '{building.BasedOn}' to make it from");
